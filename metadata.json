@@ -1,0 +1,6 @@
+{
+  "name": "WhatsApp Poll Booster",
+  "description": "WhatsApp poll manager and scheduled vote boost campaign planner",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
