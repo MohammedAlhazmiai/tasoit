@@ -143,15 +143,15 @@ fun DashboardScreen(
               Spacer(modifier = Modifier.width(16.dp))
               Column(modifier = Modifier.weight(1f)) {
                 Text(
-                  text = "نظام الرشق الذكي النشط",
+                  text = "محاكاة وتخطيط حملات الاستطلاع (محلياً)",
                   style = MaterialTheme.typography.titleSmall,
                   fontWeight = FontWeight.Bold,
                   color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 Text(
-                  text = "إرسال الدفعات بانتظام (كل نصف ساعة / ساعة) وإظهار النتائج فورياً.",
+                  text = "ملاحظة: لا تتيح واتساب واجهة برمجية للتصويت التلقائي داخل القنوات؛ يعرض التطبيق محاكاة محلية للجدولة فقط.",
                   style = MaterialTheme.typography.bodySmall,
-                  color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                  color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                 )
               }
             }
