@@ -25,10 +25,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
@@ -203,6 +206,8 @@ private fun mapPhoneAuthException(e: Exception): String {
       "انتهت صلاحية رمز التحقق. يرجى طلب رمز جديد."
     code == "ERROR_APP_NOT_AUTHORIZED" || msg.contains("SHA", ignoreCase = true) ->
       "بصمة التطبيق غير مسجلة في مشروع Firebase. يرجى إضافة SHA-1 و SHA-256 في إعدادات المشروع."
+    msg.contains("BILLING_NOT_ENABLED", ignoreCase = true) ->
+      "إرسال رسائل SMS الدولية يتطلب تفعيل خطة الدفع (Blaze) في مشروع Firebase. يمكنك الدخول مجاناً وفوراً باستخدام تبويب \"حساب Google\"."
     else -> e.localizedMessage ?: "تعذر التحقق من رقم الهاتف عبر SMS"
   }
 }
@@ -499,17 +504,20 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
           }
         } else {
           if (verificationId == null) {
-            OutlinedTextField(
-              value = phoneInput,
-              onValueChange = { phoneInput = it },
-              label = { Text("رقم هاتف مشرف القناة (مع رمز الدولة)") },
-              placeholder = { Text("+967771234567") },
-              leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-              singleLine = true,
-              enabled = !isLoading,
-              modifier = Modifier.fillMaxWidth().testTag("phone_number_input"),
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              OutlinedTextField(
+                value = phoneInput,
+                onValueChange = { phoneInput = it },
+                label = { Text("رقم هاتف مشرف القناة (مع رمز الدولة)") },
+                placeholder = { Text("+967771234567") },
+                leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null) },
+                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                singleLine = true,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().testTag("phone_number_input"),
+              )
+            }
 
             Text(
               text = "ستصلك رسالة نصية SMS تحتوي على رمز تحقق من 6 أرقام لتسجيل دخول المشرف.",
@@ -577,17 +585,20 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
               )
             }
 
-            OutlinedTextField(
-              value = otpInput,
-              onValueChange = { if (it.length <= 6) otpInput = it },
-              label = { Text("كود التحقق (6 أرقام)") },
-              placeholder = { Text("123456") },
-              leadingIcon = { Icon(Icons.Default.Sms, contentDescription = null) },
-              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-              singleLine = true,
-              enabled = !isLoading,
-              modifier = Modifier.fillMaxWidth().testTag("otp_code_input"),
-            )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              OutlinedTextField(
+                value = otpInput,
+                onValueChange = { if (it.length <= 6) otpInput = it },
+                label = { Text("كود التحقق (6 أرقام)") },
+                placeholder = { Text("123456") },
+                leadingIcon = { Icon(Icons.Default.Sms, contentDescription = null) },
+                textStyle = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true,
+                enabled = !isLoading,
+                modifier = Modifier.fillMaxWidth().testTag("otp_code_input"),
+              )
+            }
 
             Button(
               onClick = {

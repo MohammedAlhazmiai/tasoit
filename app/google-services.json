@@ -22,7 +22,15 @@
           }
         },
         {
-          "client_id": "128639205750-8bod9m6q6bl620nnosi38qdodtnqbj9d.apps.googleusercontent.com",
+          "client_id": "128639205750-9h45nahfiag3i1k9jvg6c9jkb88r02f0.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.whatsapppollbooster.xyzabc",
+            "certificate_hash": "fb892837472ca19d3cd4176ce79bced2f6ba69a6"
+          }
+        },
+        {
+          "client_id": "128639205750-g07nur24i44is94ab2o3i317gh1u5pnh.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
