@@ -35,6 +35,8 @@ import com.example.ui.UiState
 import com.example.ui.WhatsAppIntentHelper
 import com.example.ui.theme.WhatsAppDarkGreen
 import com.example.ui.theme.WhatsAppGreen
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 @Composable
 fun OwnerDashboardScreen(
@@ -386,7 +388,10 @@ private fun ChannelSetupDialog(
   onDismiss: () -> Unit,
   onSave: (phone: String, channelName: String, channelUrl: String) -> Unit,
 ) {
-  var phone by remember { mutableStateOf(initialProfile?.ownerPhone.orEmpty()) }
+  val authPhone = remember { com.google.firebase.Firebase.auth.currentUser?.phoneNumber.orEmpty() }
+  var phone by remember {
+    mutableStateOf(initialProfile?.ownerPhone?.ifBlank { null } ?: authPhone)
+  }
   var name by remember { mutableStateOf(initialProfile?.channelName.orEmpty()) }
   var url by remember { mutableStateOf(initialProfile?.channelUrl.orEmpty()) }
 

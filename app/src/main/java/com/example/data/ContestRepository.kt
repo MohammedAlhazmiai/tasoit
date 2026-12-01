@@ -30,11 +30,14 @@ class ContestRepository(
 
   private fun requireUserId(): String {
     return auth.currentUser?.uid
-      ?: throw IllegalStateException("يجب تسجيل الدخول عبر Google أولاً.")
+      ?: throw IllegalStateException("يجب تسجيل الدخول أولاً.")
   }
 
   private fun requireUserName(): String {
-    return auth.currentUser?.displayName?.take(80)?.ifBlank { "مستخدم" } ?: "مستخدم"
+    val user = auth.currentUser
+    return user?.displayName?.take(80)?.ifBlank { null }
+      ?: user?.phoneNumber?.take(80)?.ifBlank { null }
+      ?: "مشرف القناة"
   }
 
   private fun <T> Flow<T>.logFirestoreErrors(opType: OperationType, path: String, expectedUid: String): Flow<T> =

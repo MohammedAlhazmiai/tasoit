@@ -72,4 +72,13 @@ class ExampleUnitTest {
     assertTrue(msg.contains("[ 7 ]"))
     assertTrue(msg.contains("15 صوت"))
   }
+
+  @Test
+  fun normalizePhoneToE164_handlesInternationalAndArabicDigits() {
+    assertEquals("+967784976292", com.example.auth.normalizePhoneToE164("+967 784-976-292"))
+    assertEquals("+967784976292", com.example.auth.normalizePhoneToE164("00967784976292"))
+    assertEquals("+967784976292", com.example.auth.normalizePhoneToE164("+٩٦٧٧٨٤٩٧٦٢٩٢"))
+    assertEquals(null, com.example.auth.normalizePhoneToE164("784976292"))
+    assertEquals(null, com.example.auth.normalizePhoneToE164("+123"))
+  }
 }
