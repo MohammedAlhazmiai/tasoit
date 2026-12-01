@@ -38,6 +38,17 @@ enum class VoteStatus(val labelAr: String) {
   }
 }
 
+enum class AlertDecision(val labelAr: String) {
+  PENDING("بانتظار قرار المشرف"),
+  KEPT("تم إبقاء المتسابق"),
+  REMOVED("تمت إزالة المتسابق");
+
+  companion object {
+    fun safeFrom(raw: String?): AlertDecision =
+      entries.firstOrNull { it.name == raw } ?: PENDING
+  }
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserProfile(
@@ -103,6 +114,23 @@ data class ContestVote(
   @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
+@Keep
+@IgnoreExtraProperties
+data class ViolationAlert(
+  @DocumentId val id: String = "",
+  val ownerId: String = "",
+  val contestId: String = "",
+  val contestantId: String = "",
+  val contestantNumber: Int = 1,
+  val contestantName: String = "",
+  val removedVotesCount: Int = 0,
+  val attackType: String = "",
+  val aiSummary: String = "",
+  val decision: String = AlertDecision.PENDING.name,
+  @ServerTimestamp val createdAt: Timestamp? = null,
+  @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
 object ChannelPostFormatter {
   fun formatForChannel(contest: Contest, contestant: Contestant): String {
     val format = PostFormat.safeFrom(contestant.postFormat)
@@ -161,6 +189,29 @@ object ChannelPostFormatter {
         }
         appendLine("$medal المركز ${idx + 1}: المتسابق رقم [ ${contestant.number} ] ${contestant.name} — ($votes صوت معتمد)")
       }
+    }.trim()
+  }
+
+  fun formatAdminAlertWhatsAppMessage(
+    contest: Contest,
+    contestantName: String,
+    contestantNumber: Int,
+    removedCount: Int,
+    attackType: String,
+    summary: String,
+  ): String {
+    return buildString {
+      appendLine("🚨 *تنبيه المراقب الذكي — كشف رشق وهمي*")
+      appendLine("📌 المسابقة: ${contest.title}")
+      appendLine("📢 القناة: ${contest.channelName}")
+      appendLine()
+      appendLine("👤 *المتسابق:* $contestantName")
+      appendLine("🔢 *رقم المتسابق:* [ $contestantNumber ]")
+      appendLine("🛡️ *التصنيف:* $attackType")
+      appendLine("🗑️ *الأصوات الوهمية المحذوفة تلقائياً:* $removedCount صوت")
+      appendLine("📝 *التفاصيل:* $summary")
+      appendLine()
+      append("يرجى الدخول إلى التطبيق لاختيار *إزالة المتسابق* أو *إبقائه* في المسابقة.")
     }.trim()
   }
 }

@@ -55,4 +55,26 @@ object WhatsAppIntentHelper {
       false
     }
   }
+
+  fun sendMessageToAdminPhone(context: Context, rawPhone: String, message: String) {
+    val digits = rawPhone.filter(Char::isDigit)
+    if (digits.length < 7) {
+      shareTextToWhatsApp(context, message)
+      return
+    }
+    val waUri = Uri.parse("https://wa.me/$digits?text=${Uri.encode(message)}")
+    val intent =
+      Intent(Intent.ACTION_VIEW, waUri).apply {
+        setPackage("com.whatsapp")
+      }
+    try {
+      context.startActivity(intent)
+    } catch (_: Exception) {
+      try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
+      } catch (_: Exception) {
+        shareTextToWhatsApp(context, message)
+      }
+    }
+  }
 }

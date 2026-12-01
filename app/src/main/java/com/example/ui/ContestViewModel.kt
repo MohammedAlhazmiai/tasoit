@@ -1,8 +1,13 @@
 package com.example.ui
 
+import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.AiAlertNotifier
+import com.example.ai.AiAuditReport
+import com.example.ai.AiMonitorService
 import com.example.data.Contest
 import com.example.data.ContestRepository
 import com.example.data.ContestStatus
@@ -10,6 +15,7 @@ import com.example.data.ContestVote
 import com.example.data.Contestant
 import com.example.data.PostFormat
 import com.example.data.UserProfile
+import com.example.data.ViolationAlert
 import com.example.data.VoteStatus
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -39,6 +45,7 @@ sealed interface UiState<out T> {
 class ContestViewModel(
   private val repository: ContestRepository,
   val currentUserId: String,
+  private val aiMonitorService: AiMonitorService = AiMonitorService(),
 ) : ViewModel() {
 
   private val _feedback = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -48,6 +55,12 @@ class ContestViewModel(
   val selectedContestId: StateFlow<String?> = _selectedContestId.asStateFlow()
 
   private val _selectedContestAsOwner = MutableStateFlow(true)
+
+  private val _aiAuditState = MutableStateFlow<UiState<AiAuditReport?>>(UiState.Success(null))
+  val aiAuditState: StateFlow<UiState<AiAuditReport?>> = _aiAuditState.asStateFlow()
+
+  private val _screenshotAnalysisState = MutableStateFlow<UiState<String?>>(UiState.Success(null))
+  val screenshotAnalysisState: StateFlow<UiState<String?>> = _screenshotAnalysisState.asStateFlow()
 
   private fun <T> Flow<T>.toUiState(tag: String, fallbackMsg: String): StateFlow<UiState<T>> =
     this.map<T, UiState<T>> { UiState.Success(it) }
@@ -98,6 +111,14 @@ class ContestViewModel(
       }
       .toUiState("ContestVM", "تعذر تحميل الأصوات")
 
+  val violationAlerts: StateFlow<UiState<List<ViolationAlert>>> =
+    _selectedContestId
+      .flatMapLatest { id ->
+        if (id.isNullOrBlank() || !_selectedContestAsOwner.value) flowOf(emptyList())
+        else repository.observeViolationAlerts(id, currentUserId)
+      }
+      .toUiState("ContestVM", "تعذر تحميل تنبيهات المراقب الذكي")
+
   val myVote: StateFlow<UiState<ContestVote?>> =
     _selectedContestId
       .flatMapLatest { id ->
@@ -109,6 +130,8 @@ class ContestViewModel(
   fun selectContest(contestId: String?, asOwner: Boolean) {
     _selectedContestAsOwner.value = asOwner
     _selectedContestId.value = contestId
+    _aiAuditState.value = UiState.Success(null)
+    _screenshotAnalysisState.value = UiState.Success(null)
   }
 
   fun saveOwnerProfile(ownerPhone: String, channelName: String, channelUrl: String) {
@@ -283,6 +306,112 @@ class ContestViewModel(
         .deleteAllFlaggedVotes(contestId, flaggedVotes.map { it.id })
         .onSuccess { count -> _feedback.tryEmit("تم تنظيف وحذف $count صوت مشبوه/وهمي") }
         .onFailure { _feedback.tryEmit(it.localizedMessage ?: "تعذر تنظيف الأصوات") }
+    }
+  }
+
+  fun runAiMonitorScan(
+    context: Context,
+    contest: Contest,
+    contestants: List<Contestant>,
+    votes: List<ContestVote>,
+    silentIfClean: Boolean = false,
+  ) {
+    if (_aiAuditState.value is UiState.Loading) return
+    viewModelScope.launch {
+      _aiAuditState.value = UiState.Loading
+      aiMonitorService
+        .analyzeContestVotes(contest, contestants, votes)
+        .onSuccess { report ->
+          var totalRemoved = 0
+          report.suspectTargets.forEach { target ->
+            repository
+              .recordViolationAlertAndPurgeVotes(
+                contestId = contest.id,
+                contestantId = target.contestantId,
+                contestantNumber = target.contestantNumber,
+                contestantName = target.contestantName,
+                voteIdsToDelete = target.suspectVoteIds,
+                attackType = report.attackType,
+                aiSummary = target.reasonAr.ifBlank { report.summaryAr },
+              )
+              .onSuccess { removedCount ->
+                totalRemoved += removedCount
+                AiAlertNotifier.showSpamAlertNotification(
+                  context = context,
+                  contestantName = target.contestantName,
+                  contestantNumber = target.contestantNumber,
+                  removedCount = removedCount,
+                  attackType = report.attackType,
+                )
+              }
+          }
+          _aiAuditState.value = UiState.Success(report)
+          if (totalRemoved > 0) {
+            _feedback.tryEmit("🤖 رصد المراقب الذكي رشقاً وهمياً وحذف $totalRemoved صوتاً وأصدر تنبيهاً للمشرف")
+          } else if (!silentIfClean) {
+            _feedback.tryEmit("🤖 المراقب الذكي: الأصوات طبيعية ولم يُرصد أي رشق وهمي")
+          }
+        }
+        .onFailure { error ->
+          val msg = error.localizedMessage ?: "تعذر تشغيل المراقب الذكي"
+          _aiAuditState.value = UiState.Error(msg)
+          _feedback.tryEmit(msg)
+        }
+    }
+  }
+
+  fun analyzeChannelScreenshot(bitmap: Bitmap, contest: Contest) {
+    viewModelScope.launch {
+      _screenshotAnalysisState.value = UiState.Loading
+      aiMonitorService
+        .analyzeChannelScreenshot(bitmap, contest)
+        .onSuccess { analysis ->
+          _screenshotAnalysisState.value = UiState.Success(analysis)
+        }
+        .onFailure { error ->
+          val msg = error.localizedMessage ?: "تعذر تحليل لقطة الشاشة"
+          _screenshotAnalysisState.value = UiState.Error(msg)
+          _feedback.tryEmit(msg)
+        }
+    }
+  }
+
+  fun keepContestantForAlert(contestId: String, alert: ViolationAlert) {
+    viewModelScope.launch {
+      repository
+        .decideOnViolationAlert(
+          contestId = contestId,
+          alertId = alert.id,
+          contestantId = alert.contestantId,
+          removeContestant = false,
+          remainingVoteIdsForContestant = emptyList(),
+        )
+        .onSuccess {
+          _feedback.tryEmit("تم إبقاء المتسابق رقم [ ${alert.contestantNumber} ] ${alert.contestantName} في المسابقة")
+        }
+        .onFailure { _feedback.tryEmit(it.localizedMessage ?: "تعذر تحديث القرار") }
+    }
+  }
+
+  fun removeContestantForAlert(
+    contestId: String,
+    alert: ViolationAlert,
+    allVotes: List<ContestVote>,
+  ) {
+    val remainingVoteIds = allVotes.filter { it.contestantId == alert.contestantId }.map { it.id }
+    viewModelScope.launch {
+      repository
+        .decideOnViolationAlert(
+          contestId = contestId,
+          alertId = alert.id,
+          contestantId = alert.contestantId,
+          removeContestant = true,
+          remainingVoteIdsForContestant = remainingVoteIds,
+        )
+        .onSuccess {
+          _feedback.tryEmit("تمت إزالة المتسابق رقم [ ${alert.contestantNumber} ] ${alert.contestantName} من المسابقة")
+        }
+        .onFailure { _feedback.tryEmit(it.localizedMessage ?: "تعذر إزالة المتسابق") }
     }
   }
 }

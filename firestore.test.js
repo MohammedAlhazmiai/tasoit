@@ -276,3 +276,64 @@ test("Voting rules: single vote per UID, follow requirement enforced, owner can 
     ownerDb.collection("contests").doc("c1").collection("votes").doc(VOTER_UID).delete()
   );
 });
+
+test("AI monitor violation alerts are strictly isolated to owner and allow KEPT/REMOVED decision", async () => {
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const voterDb = testEnv.authenticatedContext(VOTER_UID).firestore();
+  const now = new Date(Date.now() - 5000);
+
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("contests").doc("c1").set({
+      ownerId: OWNER_UID,
+      channelName: "محلات بن مالك",
+      channelUrl: "https://whatsapp.com/channel/test",
+      title: "المسابقة الكبرى",
+      announcement: "",
+      defaultPostFormat: "NORMAL_EMOJI",
+      requireChannelFollow: true,
+      maxVotesPerMinute: 10,
+      status: "ACTIVE",
+      nextNumber: 2,
+      winnerContestantName: "",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
+
+  await assertSucceeds(
+    ownerDb.collection("contests").doc("c1").collection("alerts").doc("a1").set({
+      ownerId: OWNER_UID,
+      contestId: "c1",
+      contestantId: "p1",
+      contestantNumber: 1,
+      contestantName: "محمد عبده",
+      removedVotesCount: 12,
+      attackType: "رشق آلي متسارع",
+      aiSummary: "تم رصد 12 صوتاً خلال 20 ثانية وحذفها تلقائياً.",
+      decision: "PENDING",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Non-owner cannot read or modify alerts
+  await assertFails(voterDb.collection("contests").doc("c1").collection("alerts").doc("a1").get());
+  await assertFails(voterDb.collection("contests").doc("c1").collection("alerts").where("ownerId", "==", OWNER_UID).get());
+  await assertFails(
+    voterDb.collection("contests").doc("c1").collection("alerts").doc("a1").update({
+      decision: "REMOVED",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Owner can list and decide KEPT or REMOVED
+  await assertSucceeds(ownerDb.collection("contests").doc("c1").collection("alerts").where("ownerId", "==", OWNER_UID).get());
+  await assertSucceeds(
+    ownerDb.collection("contests").doc("c1").collection("alerts").doc("a1").update({
+      decision: "REMOVED",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+});
+

@@ -53,5 +53,23 @@ class ExampleUnitTest {
     assertEquals(PostFormat.NORMAL_EMOJI, PostFormat.safeFrom("UNKNOWN"))
     assertEquals(ContestStatus.ACTIVE, ContestStatus.safeFrom(null))
     assertEquals(VoteStatus.APPROVED, VoteStatus.safeFrom("INVALID"))
+    assertEquals(com.example.data.AlertDecision.PENDING, com.example.data.AlertDecision.safeFrom("BAD"))
+  }
+
+  @Test
+  fun formatAdminAlertWhatsAppMessage_includesContestantAndRemovedCount() {
+    val contest = Contest(id = "c1", channelName = "قناة الاختبار", title = "المسابقة")
+    val msg =
+      ChannelPostFormatter.formatAdminAlertWhatsAppMessage(
+        contest = contest,
+        contestantName = "محمد عبده",
+        contestantNumber = 7,
+        removedCount = 15,
+        attackType = "رشق آلي متسارع",
+        summary = "تم حذف 15 صوتاً وهمياً",
+      )
+    assertTrue(msg.contains("محمد عبده"))
+    assertTrue(msg.contains("[ 7 ]"))
+    assertTrue(msg.contains("15 صوت"))
   }
 }

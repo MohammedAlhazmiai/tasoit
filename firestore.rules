@@ -75,6 +75,20 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidAlert(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.contestId is string && data.contestId.size() >= 1 && data.contestId.size() <= 128 &&
+             data.contestantId is string && data.contestantId.size() >= 1 && data.contestantId.size() <= 128 &&
+             data.contestantNumber is int && data.contestantNumber >= 1 && data.contestantNumber <= 100000 &&
+             data.contestantName is string && data.contestantName.size() >= 1 && data.contestantName.size() <= 100 &&
+             data.removedVotesCount is int && data.removedVotesCount >= 0 && data.removedVotesCount <= 10000 &&
+             data.attackType is string && data.attackType.size() >= 1 && data.attackType.size() <= 120 &&
+             data.aiSummary is string && data.aiSummary.size() >= 1 && data.aiSummary.size() <= 500 &&
+             data.decision in ['PENDING', 'KEPT', 'REMOVED'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     // Private user profiles (PII like ownerPhone strictly isolated to owner)
     match /users/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
@@ -199,6 +213,38 @@ service cloud.firestore {
         // Only contest owner can delete fake/spam votes (or voter can retract own vote)
         allow delete: if isSignedIn() && isValidId(contestId) && isValidId(voteId) &&
                          (existing().ownerId == request.auth.uid || existing().voterUid == request.auth.uid);
+      }
+
+      // AI Monitor violation alerts (strictly private to contest owner)
+      match /alerts/{alertId} {
+        allow get: if isSignedIn() && isValidId(contestId) && isValidId(alertId) &&
+                      existing().ownerId == request.auth.uid;
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(alertId) &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().contestId == contestId &&
+                         incoming().keys().hasAll(['ownerId', 'contestId', 'contestantId', 'contestantNumber', 'contestantName', 'removedVotesCount', 'attackType', 'aiSummary', 'decision', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'contestId', 'contestantId', 'contestantNumber', 'contestantName', 'removedVotesCount', 'attackType', 'aiSummary', 'decision', 'createdAt', 'updatedAt']) &&
+                         isValidAlert(incoming()) &&
+                         exists(/databases/$(database)/documents/contests/$(contestId)) &&
+                         get(/databases/$(database)/documents/contests/$(contestId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(alertId) &&
+                         isValidAlert(incoming()) &&
+                         existing().ownerId == request.auth.uid &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().contestId == existing().contestId &&
+                         incoming().contestantId == existing().contestantId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['decision', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(contestId) && isValidId(alertId) &&
+                         existing().ownerId == request.auth.uid;
       }
     }
   }

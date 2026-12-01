@@ -561,4 +561,112 @@ class ContestRepository(
       Result.failure(e)
     }
   }
+
+  fun observeViolationAlerts(contestId: String, ownerUid: String): Flow<List<ViolationAlert>> = flow {
+    val authUid = requireUserId()
+    val path = "contests/$contestId/alerts"
+    emitAll(
+      db.collection("contests")
+        .document(contestId)
+        .collection("alerts")
+        .whereEqualTo("ownerId", ownerUid)
+        .snapshots()
+        .map { snapshot ->
+          snapshot
+            .toObjects(ViolationAlert::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+        .logFirestoreErrors(OperationType.LIST, path, authUid)
+    )
+  }
+
+  suspend fun recordViolationAlertAndPurgeVotes(
+    contestId: String,
+    contestantId: String,
+    contestantNumber: Int,
+    contestantName: String,
+    voteIdsToDelete: List<String>,
+    attackType: String,
+    aiSummary: String,
+  ): Result<Int> {
+    val docPath = "contests/$contestId/alerts"
+    return try {
+      val uid = requireUserId()
+      val uniqueIds = voteIdsToDelete.distinct().take(200)
+      val contestRef = db.collection("contests").document(contestId)
+      val alertRef = contestRef.collection("alerts").document()
+      val batch = db.batch()
+
+      uniqueIds.forEach { voteId ->
+        batch.delete(contestRef.collection("votes").document(voteId))
+      }
+      batch.set(
+        alertRef,
+        mapOf(
+          "ownerId" to uid,
+          "contestId" to contestId,
+          "contestantId" to contestantId,
+          "contestantNumber" to contestantNumber.coerceIn(1, 100000),
+          "contestantName" to contestantName.trim().take(100).ifBlank { "متسابق" },
+          "removedVotesCount" to uniqueIds.size,
+          "attackType" to attackType.trim().take(120).ifBlank { "رشق وهمي" },
+          "aiSummary" to aiSummary.trim().take(500).ifBlank { "تم حذف الأصوات الوهمية تلقائياً." },
+          "decision" to AlertDecision.PENDING.name,
+          "createdAt" to FieldValue.serverTimestamp(),
+          "updatedAt" to FieldValue.serverTimestamp(),
+        ),
+      )
+      batch.commit().await()
+      Result.success(uniqueIds.size)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, docPath)
+      Result.failure(e)
+    }
+  }
+
+  suspend fun decideOnViolationAlert(
+    contestId: String,
+    alertId: String,
+    contestantId: String,
+    removeContestant: Boolean,
+    remainingVoteIdsForContestant: List<String>,
+  ): Result<Unit> {
+    val docPath = "contests/$contestId/alerts/$alertId"
+    return try {
+      requireUserId()
+      val contestRef = db.collection("contests").document(contestId)
+      val alertRef = contestRef.collection("alerts").document(alertId)
+      val batch = db.batch()
+      if (removeContestant) {
+        batch.update(
+          alertRef,
+          mapOf(
+            "decision" to AlertDecision.REMOVED.name,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+        batch.delete(contestRef.collection("contestants").document(contestantId))
+        remainingVoteIdsForContestant.distinct().take(200).forEach { voteId ->
+          batch.delete(contestRef.collection("votes").document(voteId))
+        }
+      } else {
+        batch.update(
+          alertRef,
+          mapOf(
+            "decision" to AlertDecision.KEPT.name,
+            "updatedAt" to FieldValue.serverTimestamp(),
+          ),
+        )
+      }
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.UPDATE, docPath)
+      Result.failure(e)
+    }
+  }
 }

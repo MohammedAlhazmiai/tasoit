@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <resources>
-    <string name="firestore_database_id" translatable="false">(default)</string>
+    <string name="firestore_database_id" translatable="false">ai-studio-android-pollboos-ad3322d0-88dd-4ad7-b52a-692a2e6dd787</string>
+    <string name="recaptcha_site_key" translatable="false">6LcqAzwuAAAAAGqUcI4TRiYn2SRJXuGDgNZCY-4v</string>
 </resources>

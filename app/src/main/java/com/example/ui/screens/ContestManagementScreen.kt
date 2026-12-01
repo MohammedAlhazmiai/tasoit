@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import android.graphics.ImageDecoder
+import android.os.Build
+import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,16 +53,57 @@ fun ContestManagementScreen(
     viewModel.selectContest(contest.id, asOwner = true)
   }
 
+  val profileState by viewModel.ownerProfile.collectAsStateWithLifecycle()
   val contestantsState by viewModel.selectedContestants.collectAsStateWithLifecycle()
   val votesState by viewModel.selectedVotes.collectAsStateWithLifecycle()
+  val alertsState by viewModel.violationAlerts.collectAsStateWithLifecycle()
+  val aiAuditState by viewModel.aiAuditState.collectAsStateWithLifecycle()
+  val screenshotState by viewModel.screenshotAnalysisState.collectAsStateWithLifecycle()
   val context = LocalContext.current
 
+  val ownerPhone = (profileState as? UiState.Success)?.data?.ownerPhone.orEmpty()
   val contestants = (contestantsState as? UiState.Success)?.data.orEmpty()
   val votes = (votesState as? UiState.Success)?.data.orEmpty()
+  val alerts = (alertsState as? UiState.Success)?.data.orEmpty()
 
   val approvedVotes = remember(votes) { votes.filter { it.status == VoteStatus.APPROVED.name } }
   val flaggedVotes = remember(votes) { votes.filter { it.status == VoteStatus.FLAGGED.name } }
+  val pendingAlerts = remember(alerts) { alerts.filter { it.decision == AlertDecision.PENDING.name } }
   val approvedByContestant = remember(approvedVotes) { approvedVotes.groupingBy { it.contestantId }.eachCount() }
+
+  var autoAiEnabled by remember { mutableStateOf(true) }
+  var lastAutoScannedSignature by remember(contest.id) { mutableStateOf("") }
+
+  // Automatically trigger Gemini AI scan when flagged votes appear while auto-monitor is ON
+  LaunchedEffect(autoAiEnabled, flaggedVotes.size, contestants.size, contest.status) {
+    if (autoAiEnabled && contest.status == ContestStatus.ACTIVE.name && flaggedVotes.isNotEmpty() && contestants.isNotEmpty()) {
+      val sig = flaggedVotes.joinToString(",") { it.id }
+      if (sig != lastAutoScannedSignature) {
+        lastAutoScannedSignature = sig
+        viewModel.runAiMonitorScan(context, contest, contestants, votes, silentIfClean = true)
+      }
+    }
+  }
+
+  val screenshotPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+      if (uri != null) {
+        val bitmap =
+          try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+              ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, uri))
+            } else {
+              @Suppress("DEPRECATION")
+              MediaStore.Images.Media.getBitmap(context.contentResolver, uri)
+            }
+          } catch (_: Exception) {
+            null
+          }
+        if (bitmap != null) {
+          viewModel.analyzeChannelScreenshot(bitmap, contest)
+        }
+      }
+    }
 
   var selectedTab by remember { mutableIntStateOf(0) }
   var showAddDialog by remember { mutableStateOf(false) }
@@ -140,14 +187,43 @@ fun ContestManagementScreen(
           modifier = Modifier.weight(1f),
         )
         StatChip(
-          label = "وهمي/معلق",
-          value = flaggedVotes.size.toString(),
+          label = "تنبيهات الرشق",
+          value = (flaggedVotes.size + pendingAlerts.size).toString(),
           color = MaterialTheme.colorScheme.error,
           modifier = Modifier.weight(1f),
         )
       }
 
-      TabRow(selectedTabIndex = selectedTab) {
+      if (pendingAlerts.isNotEmpty() && selectedTab != 2) {
+        Surface(
+          onClick = { selectedTab = 2 },
+          color = MaterialTheme.colorScheme.errorContainer,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = "🚨 رصد المراقب الذكي ${pendingAlerts.size} مخالفة رشق بانتظار قرارك (إبقاء/إزالة)",
+              style = MaterialTheme.typography.bodySmall,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onErrorContainer,
+              modifier = Modifier.weight(1f),
+            )
+            Text(
+              text = "عرض",
+              style = MaterialTheme.typography.labelLarge,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+      }
+
+      ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 8.dp) {
         Tab(
           selected = selectedTab == 0,
           onClick = { selectedTab = 0 },
@@ -157,12 +233,18 @@ fun ContestManagementScreen(
         Tab(
           selected = selectedTab == 1,
           onClick = { selectedTab = 1 },
-          text = { Text("مكافحة الرشق (${flaggedVotes.size})") },
+          text = { Text("الأصوات (${votes.size})") },
           icon = { Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )
         Tab(
           selected = selectedTab == 2,
           onClick = { selectedTab = 2 },
+          text = { Text("المراقب الذكي (${pendingAlerts.size})") },
+          icon = { Icon(Icons.Default.SmartToy, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        )
+        Tab(
+          selected = selectedTab == 3,
+          onClick = { selectedTab = 3 },
           text = { Text("الترتيب والفائز") },
           icon = { Icon(Icons.Default.EmojiEvents, contentDescription = null, modifier = Modifier.size(18.dp)) },
         )
@@ -300,6 +382,158 @@ fun ContestManagementScreen(
         }
 
         2 -> {
+          LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            item {
+              Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)),
+                shape = RoundedCornerShape(18.dp),
+              ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                  Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                  ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                      Icon(Icons.Default.SmartToy, contentDescription = null, tint = WhatsAppDarkGreen)
+                      Spacer(Modifier.width(8.dp))
+                      Text(
+                        text = "المراقب الذكي (Gemini Flash)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                      )
+                    }
+                    Switch(checked = autoAiEnabled, onCheckedChange = { autoAiEnabled = it })
+                  }
+                  Text(
+                    text = "يفحص أنماط التصويت، يصنف هجمات الرشق الوهمي ويزيلها تلقائياً، ويرسل لك تنبيهاً جاهزاً لواتساب لتختار إبقاء المتسابق أو إزالته.",
+                    style = MaterialTheme.typography.bodySmall,
+                  )
+
+                  Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                      onClick = {
+                        viewModel.runAiMonitorScan(context, contest, contestants, votes, silentIfClean = false)
+                      },
+                      enabled = aiAuditState !is UiState.Loading && votes.isNotEmpty(),
+                      colors = ButtonDefaults.buttonColors(containerColor = WhatsAppGreen, contentColor = Color.White),
+                      modifier = Modifier.weight(1f).testTag("run_ai_scan_btn"),
+                    ) {
+                      if (aiAuditState is UiState.Loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                      } else {
+                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("فحص الرشق الآن")
+                      }
+                    }
+                    OutlinedButton(
+                      onClick = {
+                        screenshotPicker.launch(
+                          PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                      },
+                      enabled = screenshotState !is UiState.Loading,
+                      modifier = Modifier.weight(1f).testTag("analyze_screenshot_btn"),
+                    ) {
+                      Icon(Icons.Default.ImageSearch, contentDescription = null, modifier = Modifier.size(18.dp))
+                      Spacer(Modifier.width(6.dp))
+                      Text("فحص لقطة قناة")
+                    }
+                  }
+
+                  when (val audit = aiAuditState) {
+                    is UiState.Error -> {
+                      Text(audit.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    is UiState.Success -> {
+                      audit.data?.let { report ->
+                        Surface(
+                          color = MaterialTheme.colorScheme.surface,
+                          shape = RoundedCornerShape(12.dp),
+                          modifier = Modifier.fillMaxWidth(),
+                        ) {
+                          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("التصنيف: ${report.attackType}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(report.summaryAr, style = MaterialTheme.typography.bodySmall)
+                          }
+                        }
+                      }
+                    }
+                    UiState.Loading -> Unit
+                  }
+
+                  when (val imgState = screenshotState) {
+                    is UiState.Loading -> {
+                      LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = WhatsAppGreen)
+                    }
+                    is UiState.Error -> {
+                      Text(imgState.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                    is UiState.Success -> {
+                      imgState.data?.let { text ->
+                        Surface(
+                          color = MaterialTheme.colorScheme.surface,
+                          shape = RoundedCornerShape(12.dp),
+                          modifier = Modifier.fillMaxWidth(),
+                        ) {
+                          Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("تحليل لقطة قناة واتساب:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(text, style = MaterialTheme.typography.bodySmall)
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+
+            item {
+              Text(
+                text = "سجل تنبيهات الرشق وقرار المشرف (${alerts.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+
+            if (alerts.isEmpty()) {
+              item {
+                Text(
+                  text = "لا توجد مخالفات رشق مرصودة حتى الآن.",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            } else {
+              items(alerts, key = { it.id }) { alert ->
+                ViolationAlertCard(
+                  alert = alert,
+                  onSendWhatsApp = {
+                    val msg =
+                      ChannelPostFormatter.formatAdminAlertWhatsAppMessage(
+                        contest = contest,
+                        contestantName = alert.contestantName,
+                        contestantNumber = alert.contestantNumber,
+                        removedCount = alert.removedVotesCount,
+                        attackType = alert.attackType,
+                        summary = alert.aiSummary,
+                      )
+                    WhatsAppIntentHelper.sendMessageToAdminPhone(context, ownerPhone, msg)
+                  },
+                  onKeepContestant = { viewModel.keepContestantForAlert(contest.id, alert) },
+                  onRemoveContestant = { viewModel.removeContestantForAlert(contest.id, alert, votes) },
+                )
+              }
+            }
+          }
+        }
+
+        3 -> {
           val ranked =
             remember(contestants, approvedByContestant) {
               contestants
@@ -436,6 +670,91 @@ fun ContestManagementScreen(
         showShieldDialog = false
       },
     )
+  }
+}
+
+@Composable
+private fun ViolationAlertCard(
+  alert: ViolationAlert,
+  onSendWhatsApp: () -> Unit,
+  onKeepContestant: () -> Unit,
+  onRemoveContestant: () -> Unit,
+) {
+  val decision = AlertDecision.safeFrom(alert.decision)
+  val statusColor =
+    when (decision) {
+      AlertDecision.PENDING -> MaterialTheme.colorScheme.error
+      AlertDecision.KEPT -> WhatsAppGreen
+      AlertDecision.REMOVED -> MaterialTheme.colorScheme.outline
+    }
+
+  Card(
+    shape = RoundedCornerShape(16.dp),
+    colors =
+      CardDefaults.cardColors(
+        containerColor =
+          if (decision == AlertDecision.PENDING) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.35f)
+          else MaterialTheme.colorScheme.surface
+      ),
+  ) {
+    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = "المتسابق رقم [ ${alert.contestantNumber} ] ${alert.contestantName}",
+          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.titleSmall,
+          modifier = Modifier.weight(1f),
+        )
+        Text(
+          text = decision.labelAr,
+          color = statusColor,
+          style = MaterialTheme.typography.labelMedium,
+          fontWeight = FontWeight.Bold,
+        )
+      }
+
+      Text(
+        text = "🛡️ التصنيف: ${alert.attackType} • تم حذف ${alert.removedVotesCount} صوت وهمي تلقائياً",
+        style = MaterialTheme.typography.bodySmall,
+        fontWeight = FontWeight.Medium,
+      )
+      Text(
+        text = alert.aiSummary,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+
+      OutlinedButton(
+        onClick = onSendWhatsApp,
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(6.dp))
+        Text("إرسال الاسم والرقم إلى واتساب المشرف")
+      }
+
+      if (decision == AlertDecision.PENDING) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          OutlinedButton(
+            onClick = onKeepContestant,
+            modifier = Modifier.weight(1f).testTag("keep_contestant_btn"),
+          ) {
+            Text("إبقاء المتسابق")
+          }
+          Button(
+            onClick = onRemoveContestant,
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.weight(1f).testTag("remove_contestant_btn"),
+          ) {
+            Text("إزالة من المسابقة")
+          }
+        }
+      }
+    }
   }
 }
 

@@ -72,6 +72,25 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
       },
       "required": ["voterUid", "voterName", "ownerId", "contestId", "contestantId", "contestantNumber", "emoji", "followedChannel", "status", "flagReason", "createdAt", "updatedAt"]
+    },
+    "ViolationAlert": {
+      "title": "ViolationAlert",
+      "description": "AI monitor spam/burst alert after automatic fake vote removal requiring owner decision.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Contest owner UID." },
+        "contestId": { "type": "string", "description": "Parent contest ID." },
+        "contestantId": { "type": "string", "description": "Target contestant ID." },
+        "contestantNumber": { "type": "integer", "description": "Target contestant number." },
+        "contestantName": { "type": "string", "description": "Target contestant name." },
+        "removedVotesCount": { "type": "integer", "description": "Number of fake votes automatically deleted." },
+        "attackType": { "type": "string", "description": "AI classification of the attack." },
+        "aiSummary": { "type": "string", "description": "Arabic analysis summary from Gemini Flash." },
+        "decision": { "type": "string", "enum": ["PENDING", "KEPT", "REMOVED"], "description": "Owner decision to keep or remove contestant." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerId", "contestId", "contestantId", "contestantNumber", "contestantName", "removedVotesCount", "attackType", "aiSummary", "decision", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -90,6 +109,10 @@
     "/contests/{contestId}/votes/{voteId}": {
       "schema": { "$ref": "#/entities/ContestVote" },
       "description": "Verified votes within a contest (document ID equals voterUid)."
+    },
+    "/contests/{contestId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ViolationAlert" },
+      "description": "AI monitor violation alerts private to contest owner."
     }
   }
 }
