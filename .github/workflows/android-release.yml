@@ -6,6 +6,9 @@ on:
       - main
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-release:
     name: Build Signed Release APK
@@ -41,6 +44,7 @@ jobs:
             exit 1
           fi
           echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/my-upload-key.jks"
+          keytool -list -v -keystore "${{ runner.temp }}/my-upload-key.jks" -alias upload -storepass "${{ secrets.RELEASE_STORE_PASSWORD }}" | grep -E "SHA1:|SHA256:" || true
 
       - name: Run Unit Tests
         run: gradle :app:testDebugUnitTest --no-daemon
@@ -68,6 +72,18 @@ jobs:
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
+      - name: Publish Direct Download Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          APK_PATH=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          TAG="v1.0-build-${{ github.run_number }}"
+          cp "$APK_PATH" "WhatsApp-Poll-Booster-${TAG}.apk"
+          gh release create "$TAG" "WhatsApp-Poll-Booster-${TAG}.apk" \
+            --title "Release ${TAG}" \
+            --notes "Signed Release APK built from main (${GITHUB_SHA})"
+
       - name: Cleanup Keystore
         if: always()
         run: rm -f "${{ runner.temp }}/my-upload-key.jks"
+

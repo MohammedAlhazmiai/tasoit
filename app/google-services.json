@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "128639205750",
+    "project_id": "gen-lang-client-0019486948",
+    "storage_bucket": "gen-lang-client-0019486948.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:128639205750:android:5080d8499caa3ffcd6fa57",
+        "android_client_info": {
+          "package_name": "com.aistudio.whatsapppollbooster.xyzabc"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "128639205750-2kcrs0677p06td2vjsrkbt3c4gl4ugac.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aistudio.whatsapppollbooster.xyzabc",
+            "certificate_hash": "7cc7bce3e6976a581e05d1ff00a33ffdd029acfb"
+          }
+        },
+        {
+          "client_id": "128639205750-8bod9m6q6bl620nnosi38qdodtnqbj9d.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDiJIl3SAAuSK37480feHElrBrpsQUL-kM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "128639205750-8bod9m6q6bl620nnosi38qdodtnqbj9d.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

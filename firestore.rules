@@ -1,0 +1,205 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.ownerPhone is string && data.ownerPhone.size() <= 25 &&
+             data.channelName is string && data.channelName.size() <= 100 &&
+             data.channelUrl is string && data.channelUrl.size() <= 300 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContest(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.channelName is string && data.channelName.size() >= 1 && data.channelName.size() <= 100 &&
+             data.channelUrl is string && data.channelUrl.size() <= 300 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.announcement is string && data.announcement.size() <= 500 &&
+             data.defaultPostFormat in ['NORMAL_EMOJI', 'POLL'] &&
+             data.requireChannelFollow is bool &&
+             data.maxVotesPerMinute is int && data.maxVotesPerMinute >= 1 && data.maxVotesPerMinute <= 500 &&
+             data.status in ['ACTIVE', 'PAUSED', 'ENDED'] &&
+             data.nextNumber is int && data.nextNumber >= 1 && data.nextNumber <= 100000 &&
+             data.winnerContestantName is string && data.winnerContestantName.size() <= 100 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidContestant(data) {
+      return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.contestId is string && data.contestId.size() >= 1 && data.contestId.size() <= 128 &&
+             data.number is int && data.number >= 1 && data.number <= 100000 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+             data.postFormat in ['NORMAL_EMOJI', 'POLL'] &&
+             data.visible is bool &&
+             data.publishedToChannel is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVote(data) {
+      return data.voterUid is string && data.voterUid.size() >= 1 && data.voterUid.size() <= 128 &&
+             data.voterName is string && data.voterName.size() >= 1 && data.voterName.size() <= 80 &&
+             data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+             data.contestId is string && data.contestId.size() >= 1 && data.contestId.size() <= 128 &&
+             data.contestantId is string && data.contestantId.size() >= 1 && data.contestantId.size() <= 128 &&
+             data.contestantNumber is int && data.contestantNumber >= 1 && data.contestantNumber <= 100000 &&
+             data.emoji is string && data.emoji.size() >= 1 && data.emoji.size() <= 12 &&
+             data.followedChannel is bool &&
+             data.status in ['APPROVED', 'FLAGGED', 'REJECTED'] &&
+             data.flagReason is string && data.flagReason.size() <= 160 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // Private user profiles (PII like ownerPhone strictly isolated to owner)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'ownerPhone', 'channelName', 'channelUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'ownerPhone', 'channelName', 'channelUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'ownerPhone', 'channelName', 'channelUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Contests
+    match /contests/{contestId} {
+      allow get: if isSignedIn() && isValidId(contestId) &&
+                    (existing().ownerId == request.auth.uid || existing().status == 'ACTIVE');
+      allow list: if isSignedIn() &&
+                     (resource.data.ownerId == request.auth.uid || resource.data.status == 'ACTIVE');
+
+      allow create: if isSignedIn() &&
+                       isValidId(contestId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().keys().hasAll(['ownerId', 'channelName', 'channelUrl', 'title', 'announcement', 'defaultPostFormat', 'requireChannelFollow', 'maxVotesPerMinute', 'status', 'nextNumber', 'winnerContestantName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'channelName', 'channelUrl', 'title', 'announcement', 'defaultPostFormat', 'requireChannelFollow', 'maxVotesPerMinute', 'status', 'nextNumber', 'winnerContestantName', 'createdAt', 'updatedAt']) &&
+                       isValidContest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(contestId) &&
+                       isValidContest(incoming()) &&
+                       existing().ownerId == request.auth.uid &&
+                       existing().status != 'ENDED' &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         incoming().diff(existing()).affectedKeys().hasOnly(['channelName', 'channelUrl', 'title', 'announcement', 'defaultPostFormat', 'requireChannelFollow', 'maxVotesPerMinute', 'status', 'nextNumber', 'winnerContestantName', 'updatedAt'])
+                       );
+
+      allow delete: if isSignedIn() && isValidId(contestId) && existing().ownerId == request.auth.uid;
+
+      // Contestants subcollection
+      match /contestants/{contestantId} {
+        allow get: if isSignedIn() && isValidId(contestId) && isValidId(contestantId) &&
+                      (existing().ownerId == request.auth.uid || existing().visible == true);
+        allow list: if isSignedIn() &&
+                       (resource.data.ownerId == request.auth.uid || resource.data.visible == true);
+
+        allow create: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(contestantId) &&
+                         incoming().ownerId == request.auth.uid &&
+                         incoming().contestId == contestId &&
+                         incoming().keys().hasAll(['ownerId', 'contestId', 'number', 'name', 'postFormat', 'visible', 'publishedToChannel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['ownerId', 'contestId', 'number', 'name', 'postFormat', 'visible', 'publishedToChannel', 'createdAt', 'updatedAt']) &&
+                         isValidContestant(incoming()) &&
+                         exists(/databases/$(database)/documents/contests/$(contestId)) &&
+                         get(/databases/$(database)/documents/contests/$(contestId)).data.ownerId == request.auth.uid;
+
+        allow update: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(contestantId) &&
+                         isValidContestant(incoming()) &&
+                         existing().ownerId == request.auth.uid &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().contestId == existing().contestId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['number', 'name', 'postFormat', 'visible', 'publishedToChannel', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(contestId) && isValidId(contestantId) &&
+                         existing().ownerId == request.auth.uid;
+      }
+
+      // Verified votes subcollection (1 vote per voterUid per contest)
+      match /votes/{voteId} {
+        allow get: if isSignedIn() && isValidId(contestId) && isValidId(voteId) &&
+                      (existing().ownerId == request.auth.uid || existing().voterUid == request.auth.uid || existing().status == 'APPROVED');
+        allow list: if isSignedIn() &&
+                       (resource.data.ownerId == request.auth.uid || resource.data.voterUid == request.auth.uid || resource.data.status == 'APPROVED');
+
+        allow create: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(voteId) &&
+                         voteId == request.auth.uid &&
+                         incoming().voterUid == request.auth.uid &&
+                         incoming().contestId == contestId &&
+                         incoming().keys().hasAll(['voterUid', 'voterName', 'ownerId', 'contestId', 'contestantId', 'contestantNumber', 'emoji', 'followedChannel', 'status', 'flagReason', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['voterUid', 'voterName', 'ownerId', 'contestId', 'contestantId', 'contestantNumber', 'emoji', 'followedChannel', 'status', 'flagReason', 'createdAt', 'updatedAt']) &&
+                         isValidVote(incoming()) &&
+                         exists(/databases/$(database)/documents/contests/$(contestId)) &&
+                         get(/databases/$(database)/documents/contests/$(contestId)).data.status == 'ACTIVE' &&
+                         get(/databases/$(database)/documents/contests/$(contestId)).data.ownerId == incoming().ownerId &&
+                         exists(/databases/$(database)/documents/contests/$(contestId)/contestants/$(incoming().contestantId)) &&
+                         !(incoming().status == 'APPROVED' &&
+                           get(/databases/$(database)/documents/contests/$(contestId)).data.requireChannelFollow == true &&
+                           incoming().followedChannel != true) &&
+                         incoming().status in ['APPROVED', 'FLAGGED'];
+
+        // Only contest owner can moderate vote status (approve/reject flagged votes)
+        allow update: if isSignedIn() &&
+                         isValidId(contestId) &&
+                         isValidId(voteId) &&
+                         isValidVote(incoming()) &&
+                         existing().ownerId == request.auth.uid &&
+                         incoming().voterUid == existing().voterUid &&
+                         incoming().ownerId == existing().ownerId &&
+                         incoming().contestId == existing().contestId &&
+                         incoming().contestantId == existing().contestantId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'flagReason', 'updatedAt']);
+
+        // Only contest owner can delete fake/spam votes (or voter can retract own vote)
+        allow delete: if isSignedIn() && isValidId(contestId) && isValidId(voteId) &&
+                         (existing().ownerId == request.auth.uid || existing().voterUid == request.auth.uid);
+      }
+    }
+  }
+}

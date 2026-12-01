@@ -1,0 +1,95 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Channel owner profile and linked WhatsApp channel metadata (PII isolated to owner).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Owner display name." },
+        "ownerPhone": { "type": "string", "description": "Phone number of the channel admin." },
+        "channelName": { "type": "string", "description": "WhatsApp channel name." },
+        "channelUrl": { "type": "string", "description": "WhatsApp channel invite URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "ownerPhone", "channelName", "channelUrl", "createdAt", "updatedAt"]
+    },
+    "Contest": {
+      "title": "Contest",
+      "description": "WhatsApp channel contest configuration and anti-spam settings.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "UID of the contest owner." },
+        "channelName": { "type": "string", "description": "Linked WhatsApp channel name." },
+        "channelUrl": { "type": "string", "description": "Linked WhatsApp channel URL." },
+        "title": { "type": "string", "description": "Contest title." },
+        "announcement": { "type": "string", "description": "Pinned contest rules/announcement." },
+        "defaultPostFormat": { "type": "string", "enum": ["NORMAL_EMOJI", "POLL"], "description": "Post template format." },
+        "requireChannelFollow": { "type": "boolean", "description": "Whether voters must confirm channel follow." },
+        "maxVotesPerMinute": { "type": "integer", "description": "Velocity threshold for flagging suspected bot bursts." },
+        "status": { "type": "string", "enum": ["ACTIVE", "PAUSED", "ENDED"], "description": "Contest lifecycle state." },
+        "nextNumber": { "type": "integer", "description": "Next auto-increment contestant number." },
+        "winnerContestantName": { "type": "string", "description": "Selected winner name if drawn." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerId", "channelName", "channelUrl", "title", "announcement", "defaultPostFormat", "requireChannelFollow", "maxVotesPerMinute", "status", "nextNumber", "winnerContestantName", "createdAt", "updatedAt"]
+    },
+    "Contestant": {
+      "title": "Contestant",
+      "description": "Registered contestant inside a contest.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "description": "Contest owner UID (denormalized)." },
+        "contestId": { "type": "string", "description": "Parent contest ID." },
+        "number": { "type": "integer", "description": "Contestant sequential number." },
+        "name": { "type": "string", "description": "Contestant full name." },
+        "postFormat": { "type": "string", "enum": ["NORMAL_EMOJI", "POLL"], "description": "Format used for publishing to channel." },
+        "visible": { "type": "boolean", "description": "Whether visible to voters." },
+        "publishedToChannel": { "type": "boolean", "description": "Whether owner has shared/published to WhatsApp." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["ownerId", "contestId", "number", "name", "postFormat", "visible", "publishedToChannel", "createdAt", "updatedAt"]
+    },
+    "ContestVote": {
+      "title": "ContestVote",
+      "description": "Single verified voter entry (one per user per contest via document ID = voterUid).",
+      "type": "object",
+      "properties": {
+        "voterUid": { "type": "string", "description": "UID of the voter (matches document ID)." },
+        "voterName": { "type": "string", "description": "Voter display name." },
+        "ownerId": { "type": "string", "description": "Contest owner UID (denormalized)." },
+        "contestId": { "type": "string", "description": "Parent contest ID." },
+        "contestantId": { "type": "string", "description": "Voted contestant ID." },
+        "contestantNumber": { "type": "integer", "description": "Voted contestant number." },
+        "emoji": { "type": "string", "description": "Reaction emoji chosen by voter." },
+        "followedChannel": { "type": "boolean", "description": "Whether voter confirmed channel follow." },
+        "status": { "type": "string", "enum": ["APPROVED", "FLAGGED", "REJECTED"], "description": "Moderation status." },
+        "flagReason": { "type": "string", "description": "Reason for flagging/rejection if applicable." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["voterUid", "voterName", "ownerId", "contestId", "contestantId", "contestantNumber", "emoji", "followedChannel", "status", "flagReason", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile and channel binding for each channel owner."
+    },
+    "/contests/{contestId}": {
+      "schema": { "$ref": "#/entities/Contest" },
+      "description": "WhatsApp channel contests created by owners."
+    },
+    "/contests/{contestId}/contestants/{contestantId}": {
+      "schema": { "$ref": "#/entities/Contestant" },
+      "description": "Contestants registered within a contest."
+    },
+    "/contests/{contestId}/votes/{voteId}": {
+      "schema": { "$ref": "#/entities/ContestVote" },
+      "description": "Verified votes within a contest (document ID equals voterUid)."
+    }
+  }
+}
