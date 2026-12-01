@@ -1,41 +1,41 @@
 {
   "project_info": {
-    "project_number": "128639205750",
-    "project_id": "gen-lang-client-0019486948",
-    "storage_bucket": "gen-lang-client-0019486948.firebasestorage.app"
+    "project_number": "810158523142",
+    "project_id": "tasoit-7d8ab",
+    "storage_bucket": "tasoit-7d8ab.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:128639205750:android:5080d8499caa3ffcd6fa57",
+        "mobilesdk_app_id": "1:810158523142:android:450154e5ad636e98769487",
         "android_client_info": {
           "package_name": "com.aistudio.whatsapppollbooster.xyzabc"
         }
       },
       "oauth_client": [
         {
-          "client_id": "128639205750-2kcrs0677p06td2vjsrkbt3c4gl4ugac.apps.googleusercontent.com",
+          "client_id": "810158523142-21slj8en238m1jp7055pfr7ns8cdlisc.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.aistudio.whatsapppollbooster.xyzabc",
-            "certificate_hash": "7cc7bce3e6976a581e05d1ff00a33ffdd029acfb"
+            "certificate_hash": "98d6483a4028d87f8adb4da5f2941b1c0f51891c"
           }
         },
         {
-          "client_id": "128639205750-8bod9m6q6bl620nnosi38qdodtnqbj9d.apps.googleusercontent.com",
+          "client_id": "810158523142-hfoh11upfbslnica065k2oagbrnnql50.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyDiJIl3SAAuSK37480feHElrBrpsQUL-kM"
+          "current_key": "AIzaSyDJgDvWisphVSKHBdtBTsSR6q7gspxxEd4"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "128639205750-8bod9m6q6bl620nnosi38qdodtnqbj9d.apps.googleusercontent.com",
+              "client_id": "810158523142-hfoh11upfbslnica065k2oagbrnnql50.apps.googleusercontent.com",
               "client_type": 3
             }
           ]
